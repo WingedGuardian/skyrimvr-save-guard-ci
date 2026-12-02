@@ -1,0 +1,13 @@
+{
+  "why": "2026-12-01 rename of the test copies to HeadlessSave_: the bytes changed, preparing and loading did not",
+  "prior": {
+    ".claude/scripts/guarded-runtime-load.py": "4da822dee75b60f98e264ac6a4743927e19766fcb2457aebd8cc34f1fb6043ec",
+    "tools/resaver-native-runtime.py": "d3ba413f7f9912501c1c67d3d8896aab7399ac7f1d42d5856984615299fbb01b",
+    ".claude/hooks/protect-save-access.py": "d04c55080193ce4a936dcd1d26c3a0ed5e75b923b05e9e59e928b2048576965f"
+  },
+  "while": {
+    ".claude/scripts/guarded-runtime-load.py": "cbeea6035c0119a909b1a0a52f1c600b42a6cf9eb342b4676cf3d923edcd0aa3",
+    "tools/resaver-native-runtime.py": "b464fb9d03b4f3b3f941c15490ad82e4aaf22dcb557fd3e188eee47511b61ad7",
+    ".claude/hooks/protect-save-access.py": "e5996970c86e2f726f9ecbf835fa08484fd352e4bb6fec2f9a41460dd2b624a4"
+  }
+}

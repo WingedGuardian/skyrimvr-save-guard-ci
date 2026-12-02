@@ -67,3 +67,10 @@ jobs:
           python -c "import hashlib,sys,pathlib; bad=[l for l in open('MANIFEST.sha256').read().splitlines() if hashlib.sha256(pathlib.Path(l.split('  ',1)[1]).read_bytes()).hexdigest()!=l.split('  ',1)[0]]; print('manifest', 'DIFF' if bad else 'ok', bad); sys.exit(1 if bad else 0)"
           python -B -m unittest -v test_save_sentinel
           python -B sentinel_mutants.py save-sentinel.py test_save_sentinel.py
+      - name: HeadlessSave_ test-copy name in the loader, guard route and native runtime (2026-12-01)
+        if: runner.os == 'Windows'   # the deployment OS
+        working-directory: headless_prefix
+        run: |
+          python -c "import hashlib,sys,pathlib; bad=[l for l in open('MANIFEST.sha256').read().splitlines() if hashlib.sha256(pathlib.Path(l.split('  ',1)[1]).read_bytes()).hexdigest()!=l.split('  ',1)[0]]; print('manifest', 'DIFF' if bad else 'ok', bad); sys.exit(1 if bad else 0)"
+          python -B -m pytest -q -p no:cacheprovider .claude/hooks/test_headless_save_prefix.py
+          python -B prefix_twins.py
