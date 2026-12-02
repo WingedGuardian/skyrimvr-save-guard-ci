@@ -251,7 +251,7 @@ LOCK_VERIFY_S = 3600
 # Agent test saves are never auto-locked (user ruling 2026-11-10): a locked test copy needed an elevated unlock before
 # every next test run. The save vault still keeps every version of them. The list lives in this reviewed file, not in
 # save-lock.json, so widening it is a hook change (review + CI) and never an edit to the locked switch.
-NEVER_AUTO_LOCK = re.compile(r'^ShinsoObserver_Headless_', re.I)
+NEVER_AUTO_LOCK = re.compile(r'^(?:HeadlessSave_|ShinsoObserver_Headless_)', re.I)  # new name, and the old one (2026-12-01)
 # Skyrim Save System Overhaul's rotating autosave slots (SaveN_<id>_<n>_<hexname>_AutoRotate_<slot>_...) are overwritten
 # in place every few minutes, like Autosave/Quicksave: a lock makes each new save fail silently and leave only an
 # .ess.tmp (found 2026-11-17: every SSSO autosave since 2026-10-31 had failed). The vault keeps every version.
