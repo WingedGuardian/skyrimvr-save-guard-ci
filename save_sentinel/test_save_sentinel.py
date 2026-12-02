@@ -168,13 +168,14 @@ class Sentinel(SentinelCase):
         """2026-12-01 (user): test copies are named HeadlessSave_*; they stay unlocked like the old name. Look-alikes lock."""
         fake, calls = self.fake_locks()
         old = time.time() - 3600
-        for stem in ('HeadlessSave_Run1_20261201', 'headlesssave_lower', 'HeadlessSave_ReSaverPlus_Bench', 'My_HeadlessSave_'):
+        for stem in ('HeadlessSave_Run1_20261201', 'headlesssave_lower', 'HeadlessSave_ReSaverPlus_Bench', 'My_HeadlessSave_', 'HeadlessSaveX'):
             for ext in ('.ess', '.skse'):
                 p = self.saves / (stem + ext); p.write_bytes(b'e'); os.utime(p, (old, old))
         with patch.object(sentinel, 'save_lock_module', lambda: fake), \
                 patch.object(sentinel, 'lock_config', lambda: {'enabled': True}):
             self.step(); self.step()
-        self.assertEqual({'My_HeadlessSave_.ess', 'My_HeadlessSave_.skse'}, {n for k, n in calls if k == 'file'})
+        self.assertEqual({'My_HeadlessSave_.ess', 'My_HeadlessSave_.skse', 'HeadlessSaveX.ess', 'HeadlessSaveX.skse'},
+                         {n for k, n in calls if k == 'file'})
 
     def test_ssso_rotating_autosave_slots_are_never_auto_locked(self):
         """2026-11-17: SSSO overwrites its AutoRotate slots in place; a lock made every autosave fail. Look-alikes still lock."""
