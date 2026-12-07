@@ -95,5 +95,8 @@ Review round 3 (DEPLOY, with NITs) and a user note, fixed the same day:
 - The `--%` second reading keeps one span per (start, end) and stops at the limit before building more (memory and
   time stay bounded on a built-up line); its refusal reads "this command deletes something this check cannot read".
 - Twins added: `cmdextversion`, `neq`, `lss`, `leq`, `gtr`, `geq`, and the Git Bash `cd //d`.
-- Tests now 199 decisions + 28 hook-process cases; 99 mutants, none surviving. Pricing (same wide filter as round 2):
+- Tests now 190 decisions + 28 hook-process cases; 99 mutants, none surviving. Pricing (same wide filter as round 2):
   2,280 transcripts, 7,154 distinct real commands, 0 verdict changes against the deployed hook.
+
+Review round 4 (DEPLOY): two NITs fixed with no logic change: nine test entries a rerun of the round-3 edit script had
+duplicated were removed, and the docstring says the quote-strip reading applies to every PowerShell `cmd /c` text.

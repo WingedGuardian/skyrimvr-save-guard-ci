@@ -17,8 +17,8 @@ the command, and the well-known folders ($HOME, $USERPROFILE, $LOCALAPPDATA and 
 wildcard that takes a folder's whole contents (`*`, `*.*`, `.*`, `**`) counts as that folder. `robocopy` counts as a
 delete of its destination with /MIR or /PURGE and of its source with /MOVE or /MOV. PowerShell's stop-parsing token
 `--%` before a command (`cmd /c --% rd ...`) is skipped like `sudo`, so the command after it is judged; after `--%`
-the rest of the line up to a pipe or newline is also read as ONE command (cmd gets `&&` verbatim), and cmd's
-strip-the-first-and-last-quote rule is applied as a SECOND reading (2026-12-06). `robocopy ... /L` only lists; a file
+the rest of the line up to a pipe or newline is also read as ONE command (cmd gets `&&` verbatim); for any
+PowerShell `cmd /c` text, cmd's strip-the-first-and-last-quote rule is applied as a SECOND reading (2026-12-06). `robocopy ... /L` only lists; a file
 list narrows /MOV, but names after /XD or /XF (to the next option) are exclusions and never narrow. cmd's
 `if [/i] [not] exist X | errorlevel N | defined V | A==B | A op B` and a leading `@` are skipped, so the command after
 them is judged. A line with more than STOP_PARSING_LIMIT such `--%` readings is refused unread. `bash -c`, `sh -c`,

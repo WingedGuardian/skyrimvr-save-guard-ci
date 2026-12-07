@@ -387,15 +387,6 @@ REVIEW2_REFUSE = [
     ('cmd /c if %%X%% GTR 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
     ('cmd /c if %%X%% GEQ 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
     ('cd //d "%s" && rd /s /q Data' % G, "Bash"),                                      # Git Bash spelling of cd /d
-    ('cmd /c "if exist "%s" rd /s /q "%s""' % (GW_DATA, GW_DATA), "PowerShell"),   # round 3: refused without --%
-    ('cmd /c rd /s /q "C:\\GOG Games\\it\'s\\x" "%s"' % GW_DATA, "PowerShell"),    # N1: an apostrophe beside it
-    ('cmd /c if cmdextversion 2 rd /s /q "%s"' % GW_DATA, "PowerShell"),
-    ('cmd /c if %%X%% NEQ 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
-    ('cmd /c if %%X%% LSS 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
-    ('cmd /c if %%X%% LEQ 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
-    ('cmd /c if %%X%% GTR 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
-    ('cmd /c if %%X%% GEQ 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
-    ('cd //d "%s" && rd /s /q Data' % G, "Bash"),                                      # Git Bash spelling of cd /d
     ('MSYS_NO_PATHCONV=1 robocopy /E C:/src "%s/Data" /MIR' % G, "Bash"),            # R4: /E is an option here
     ('echo hi; ' + 'echo --% a && ' * 80 + 'echo b', "PowerShell"),                   # R5: refused, not timed out
 ]
