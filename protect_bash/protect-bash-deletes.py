@@ -347,14 +347,17 @@ def check_text(command, powershell, cwd, env, depth=0):
             if words[k] in ("|", ";"):                               # a newline reaches here as ";"
                 end = k
             ends[k] = end
-        spans = []
+        spans, done = [], set()
         for k, w in enumerate(words):
-            if w == "--%":
-                span = words[starts[k]:ends[k]]
-                if any(sep(x) for x in span):                       # it swallowed a separator: read it as one command
-                    spans.append(span)
-        if len(spans) > STOP_PARSING_LIMIT:
-            return "more than {} PowerShell --% readings in one command".format(STOP_PARSING_LIMIT)
+            if w != "--%" or (starts[k], ends[k]) in done:          # one span per (start, end): the rest are copies
+                continue
+            done.add((starts[k], ends[k]))
+            span = words[starts[k]:ends[k]]
+            if any(sep(x) for x in span):                           # it swallowed a separator: read it as one command
+                if len(spans) == STOP_PARSING_LIMIT:
+                    return ("something this check cannot read (more than {} PowerShell --% readings in one "
+                            "command)").format(STOP_PARSING_LIMIT)
+                spans.append(span)
         for span in spans:
             _, found = judge_segment(span, cwd, protected, powershell, env, {}, depth)
             if found:
@@ -438,9 +441,11 @@ def judge_segment(seg, cwd, protected, powershell, env, assigned, depth):
                         inners.append(rest[0][1:-1])            # cmd /c "rd /s /q X": the quoted string is the command
                     else:
                         inners.append(rest[0] if len(rest) == 1 else " ".join(requote(x) for x in rest))
-                    if verbatim and powershell and len(rest) > 1:
-                        # A SECOND reading, never a replacement: after --% PowerShell hands cmd the words as typed,
-                        # quotes included, and cmd strips the first and last quote of that text.
+                    if powershell and prog == "cmd" and len(rest) > 1:
+                        # A SECOND reading, never a replacement: PowerShell words keep their quotes, so this is the
+                        # text as typed (exactly what cmd gets after --%), and cmd strips its first and last quote.
+                        # Without --% PowerShell rebuilds the line itself; this reading may then refuse a command
+                        # that deletes nothing, which is the safe side (user ruling: never loosen a check alone).
                         plain = " ".join(rest)
                         if plain[0] == '"' and plain[-1] == '"':
                             plain = plain[1:-1]

@@ -84,3 +84,16 @@ refused again, and every new reading is ADDED to the old one, never swapped in f
 - Tests now 181 decisions + 28 hook-process cases; 92 mutants, none surviving. Pricing (widened to /XD, /XF,
   `@`-prefixed programs and every `if` with a cmd condition word or `==`): 2,275 transcripts, 7,138 distinct real
   commands, 0 verdict changes against the deployed hook.
+
+Review round 3 (DEPLOY, with NITs) and a user note, fixed the same day:
+- Round 2 had changed a reviewer "must refuse" case on an UNTESTED runtime guess (that without `--%` PowerShell glues
+  `cmd /c "if exist "<Data>" rd ..."` so nothing is deleted). A check is never loosened on a guess, so the plain
+  reading of cmd's text (words as typed, first and last quote stripped) is now ADDED under PowerShell with or without
+  `--%`. That case is refused again, and so is the reviewer's N1: `cmd /c rd /s /q "<path with it's>" "<Data>"`,
+  which round 2 had newly allowed. Where PowerShell really rebuilds the line, this reading may refuse a command that
+  deletes nothing: the safe side.
+- The `--%` second reading keeps one span per (start, end) and stops at the limit before building more (memory and
+  time stay bounded on a built-up line); its refusal reads "this command deletes something this check cannot read".
+- Twins added: `cmdextversion`, `neq`, `lss`, `leq`, `gtr`, `geq`, and the Git Bash `cd //d`.
+- Tests now 199 decisions + 28 hook-process cases; 99 mutants, none surviving. Pricing (same wide filter as round 2):
+  2,280 transcripts, 7,154 distinct real commands, 0 verdict changes against the deployed hook.
