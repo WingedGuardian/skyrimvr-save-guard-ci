@@ -16,7 +16,9 @@ resolved against the payload's cwd, any literal `cd` earlier in the command, any
 the command, and the well-known folders ($HOME, $USERPROFILE, $LOCALAPPDATA and their PowerShell/cmd spellings). A
 wildcard that takes a folder's whole contents (`*`, `*.*`, `.*`, `**`) counts as that folder. `robocopy` counts as a
 delete of its destination with /MIR or /PURGE and of its source with /MOVE or /MOV. PowerShell's stop-parsing token
-`--%` before a command (`cmd /c --% rd ...`) is skipped like `sudo`, so the command after it is judged (2026-12-06). `bash -c`, `sh -c`,
+`--%` before a command (`cmd /c --% rd ...`) is skipped like `sudo`, so the command after it is judged; after `--%`
+the rest of the line up to a pipe or newline is also read as ONE command (cmd gets `&&` verbatim), and cmd's
+strip-the-first-and-last-quote rule is applied (2026-12-06). `robocopy ... /L` only lists; a file list narrows /MOV. `bash -c`, `sh -c`,
 `eval`, `powershell -Command` and `cmd /c` strings are judged as commands. A PowerShell here-string (@' ... '@) is
 data. `Remove-Item X\\* -Include P` / `-Filter P` is narrowed by P, so it empties nothing.
 
@@ -27,7 +29,9 @@ code inside an interpreter (python -c "shutil.rmtree(...)", node -e, [IO.Directo
 a `<<WORD` inside a quoted string can hide the LATER LINES of the same command from this check; `sudo -u USER rm`
 (USER is read as the program); PowerShell `Remove-Item ("X")`, `@("X")`, `$null = Remove-Item X`, an unquoted path with backtick-escaped spaces,
 a comma list continued on the next line, a here-string whose last line ends in a backtick; `cmd /c` text is read by the PowerShell rules, so a `#` or `'` in it (literal
-characters in cmd) can hide the rest of that string. Nothing here reads a command's text for words: a command that only MENTIONS a protected folder is never refused.
+characters in cmd) can hide the rest of that string; `Start-Process cmd -ArgumentList '/c rd ...'` (the argument text
+is not read); a PowerShell `$x = 'X'; Remove-Item $x` (only `X=...` assignments are tracked); cmd's glued `rd/s/q X`;
+after `--%` a `;` is taken as the end of the verbatim text (a newline and `;` look the same here). Nothing here reads a command's text for words: a command that only MENTIONS a protected folder is never refused.
 
     stdin: the PreToolUse payload. env: INSTALL_ROOT[_WIN], SKYRIM_CONFIG_DIR, SKYRIM_GAME_ROOT (from the paths file),
     PROTECT_BASH_SHELL=powershell (the command is PowerShell whatever tool_name says: Codex on Windows).
@@ -323,6 +327,22 @@ def check_text(command, powershell, cwd, env, depth=0):
     command = re.sub(r"`\r?\n" if powershell else r"\\\r?\n", " ", command)      # line continuations
     protected = protected_roots(env)
     words = words_of(strip_heredocs(command), powershell)
+    if powershell and "--%" in words:
+        sep = lambda x: x in SEPARATORS or (x and set(x) <= set(";&|(){}"))
+        for k, w in enumerate(words):
+            if w != "--%":
+                continue
+            s = k
+            while s > 0 and not sep(words[s - 1]):
+                s -= 1
+            e = k
+            while e < len(words) and words[e] not in ("|", ";"):     # a newline reaches here as ";"
+                e += 1
+            span = words[s:e]
+            if any(sep(x) for x in span):                           # it swallowed a separator: read it as one command
+                _, found = judge_segment(span, cwd, protected_roots(env), powershell, env, {}, depth)
+                if found:
+                    return found
     segment, assigned = [], {}
     for w in words + [";"]:
         if w in SEPARATORS or (w and set(w) <= set(";&|(){}")):
@@ -360,7 +380,7 @@ def judge_segment(seg, cwd, protected, powershell, env, assigned, depth):
     prog = re.sub(r"\.(exe|cmd|bat)$", "", prog)
     args = seg[i + 1:]
     if prog in CHDIR:
-        dest = next((a for a in args if not a.startswith("-")), None)
+        dest = next((a for a in args if not a.startswith("-") and a.lower() not in ("/d", "//d")), None)
         return (resolve(dest, cwd, env, assigned) if dest else None), None
     if prog in SHELLS or prog in POWERSHELLS or prog == "eval" or prog == "cmd":
         inner = None
@@ -374,8 +394,15 @@ def judge_segment(seg, cwd, protected, powershell, env, assigned, depth):
                          low in ("/c", "/k", "//c", "//k"))
                 if takes and j + 1 < len(args):
                     rest = args[j + 1:]
-                    inner = rest[0] if len(rest) == 1 else " ".join(requote(x) for x in rest)
-                    if len(rest) == 1 and rest[0][:1] in "\"'" and rest[0][-1:] == rest[0][:1]:
+                    if prog == "cmd" and rest[0] == "--%" and len(rest) > 1:
+                        rest = rest[1:]                         # cmd /c --% ...: the text after it reaches cmd as is
+                    if prog == "cmd" and powershell and len(rest) > 1:
+                        inner = " ".join(rest)                  # PowerShell words keep their quotes: cmd's own text
+                    else:
+                        inner = rest[0] if len(rest) == 1 else " ".join(requote(x) for x in rest)
+                    if prog == "cmd" and len(inner) > 1 and inner[0] == '"' and inner[-1] == '"':
+                        inner = inner[1:-1]                     # cmd strips the first and last quote of its text
+                    elif len(rest) == 1 and rest[0][:1] in "\"'" and rest[0][-1:] == rest[0][:1]:
                         inner = rest[0][1:-1]                   # cmd /c "rd /s /q X": the quoted string is the command
                     break
         if inner:
@@ -385,18 +412,29 @@ def judge_segment(seg, cwd, protected, powershell, env, assigned, depth):
     if prog == "robocopy":
         # robocopy SOURCE DEST [files] [/options]: /MIR and /PURGE empty DEST of what SOURCE lacks; /MOVE and /MOV
         # delete from SOURCE. An option is one /word (//word from Git Bash) with no further slash.
-        places, opts = [], set()
+        places, opts, firm = [], set(), set()           # places: (word, looks like an option)
         for a in args:
-            m = re.fullmatch(r"//?([A-Za-z]+)(:.*)?", a.strip("'\""))
-            if m:
-                opts.add(m.group(1).lower())
+            if a == "--%":
+                continue                                        # robocopy --% SRC DST /MIR: the stop-parsing token
+            bare = a.strip("'\"")
+            m = re.fullmatch(r"//?([A-Za-z]+)(:.*)?", bare)
+            if not m:
+                places.append((a, False))
+                continue
+            opts.add(m.group(1).lower())
+            if powershell or bare.startswith("//") or m.group(2):
+                firm.add(m.group(1).lower())
             else:
-                places.append(a)
+                places.append((a, True))                        # Git Bash makes a one-slash /c a path (C:/): a place too
+        if "l" in firm:
+            return cwd, None                                    # /L only lists what it would do
+        files = [w for w, optlike in places[2:] if not optlike]
+        narrowed = bool(files) and all(w.strip("'\"") not in ALL_OF for w in files)
         judged = []
         if len(places) > 1 and opts & {"mir", "purge"}:
-            judged.append(places[1])
-        if places and opts & {"move", "mov"}:
-            judged.append(places[0])
+            judged.append(places[1][0])
+        if places and opts & {"move", "mov"} and not narrowed:
+            judged.append(places[0][0])
         for place in judged:
             found = judge_operand(place, cwd, protected, env, assigned, powershell)
             if found:

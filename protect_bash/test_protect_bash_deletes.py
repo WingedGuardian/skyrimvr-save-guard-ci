@@ -310,3 +310,45 @@ def test_stop_parsing_and_robocopy_shapes_are_refused(cmd, tool):
 def test_stop_parsing_and_robocopy_shapes_still_allowed(cmd, tool):
     windows_spelling(cmd, tool)
     assert judge(cmd, tool) is None, cmd
+
+
+# ---- 2026-12-06 review (DEPLOY AFTER FIXES): --% elsewhere in the line, cmd's quote rule, Git Bash one-slash paths,
+# cd /d, robocopy list-only and narrowed moves
+
+REVIEW_REFUSE = [
+    ('robocopy --%% C:\\empty "%s" /MIR' % GW_DATA, "PowerShell"),                  # F1
+    ('robocopy --%% "%s" C:\\x /MOVE' % GW_DATA, "PowerShell"),
+    ('robocopy C:\\empty --%% "%s" /MIR' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% "rd /s /q "%s""' % GW_DATA, "PowerShell"),                        # F2: cmd strips first+last quote
+    ('cmd /c --% "rd /s /q %LOCALAPPDATA%\\modding-agent-harness\\save-vault"', "PowerShell"),
+    ('robocopy C:/empty /c //MIR', "Bash"),                                          # F3: MSYS makes /c C:/
+    ('robocopy /tmp "/c/GOG Games/The Elder Scrolls V Skyrim VR/Data" //MIR', "Bash"),
+    ('cmd /c --%% cd "%s" && rd /s /q Data' % GW, "PowerShell"),                    # F4: && reaches cmd verbatim
+    ('cmd /c --%% cd /d "%s" && rd /s /q Data' % GW, "PowerShell"),                 # cd /d
+    ('robocopy C:\\empty "%s" "/MIR"' % GW_DATA, "PowerShell"),                     # a quoted option
+    ('robocopy /R:0 C:\\empty "%s" /MIR' % GW_DATA, "PowerShell"),                  # an option before the places
+    ("robocopy C:\\empty \\ /MIR", "PowerShell"),                                    # drive root, no letter
+    ('robocopy "%s" C:\\stage /MOV' % GW_DATA, "Bash"),                             # Bash /MOV is not a file filter
+    ('robocopy "%s" C:\\stage * /MOVE' % GW_DATA, "PowerShell"),                  # `*` is every file: not narrowed
+]
+REVIEW_ALLOW = [
+    ('robocopy C:\\src "%s" /MIR /L' % GW_DATA, "PowerShell"),                      # /L only lists
+    ('robocopy "%s" C:\\stage SomeMod.esp /MOV' % GW_DATA, "PowerShell"),           # a file list narrows a move
+    ('robocopy "%s" C:\\stage *.bak /MOVE' % GW_DATA, "PowerShell"),
+    ("robocopy C:\\src /MIR", "PowerShell"),                                         # one place: nothing to judge
+    ("robocopy C:/a C:/b //MIR", "Bash"),
+    ("cmd /c --% echo a && echo b", "PowerShell"),
+    ('cmd /c --%% cd /d "%s" && dir' % GW, "PowerShell"),
+]
+
+
+@pytest.mark.parametrize("cmd,tool", REVIEW_REFUSE)
+def test_review_stop_parsing_shapes_are_refused(cmd, tool):
+    windows_spelling(cmd, tool)
+    assert judge(cmd, tool), cmd
+
+
+@pytest.mark.parametrize("cmd,tool", REVIEW_ALLOW)
+def test_review_stop_parsing_shapes_still_allowed(cmd, tool):
+    windows_spelling(cmd, tool)
+    assert judge(cmd, tool) is None, cmd

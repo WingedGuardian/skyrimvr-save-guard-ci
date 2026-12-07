@@ -46,3 +46,17 @@ even start the delete check for it.
   PowerShell and the Codex registration. Seven new mutants in `mutate.py`, all killed, no survivors overall.
 - Pricing: 2,272 local transcripts, 152 distinct Bash/PowerShell commands containing `robocopy` or `--%` (the only
   commands the change can affect), 0 verdict changes.
+
+Review round 1 (DEPLOY AFTER FIXES), fixed the same day:
+- `robocopy --% SRC DST /MIR` (the token among robocopy's own words) is skipped there too.
+- `cmd /c --% "rd /s /q "X""`: the text after `--%` reaches cmd as is, and cmd's strip-the-first-and-last-quote
+  rule is applied to it.
+- After `--%` the rest of the line up to a pipe or newline is also read as ONE command (cmd receives `&&`
+  verbatim). This reading is ADDED to the ordinary split reading, so it can only refuse more.
+- Git Bash: a one-slash `/c` beside robocopy is both a possible option and a place (MSYS turns it into `C:/`).
+- cmd `cd /d X`: `/d` is a switch, not the destination (pre-existing).
+- No longer refused: `robocopy ... /L` (lists only) and a move narrowed by a file list (`... SomeMod.esp /MOV`).
+- Known gaps added to the docstring: Start-Process argument text, PowerShell `$x = ...` variables, cmd's glued
+  `rd/s/q`, and a `;` after `--%` read as the end of the verbatim text.
+- Tests now 150 decisions + 28 hook-process cases; 64 mutants, none surviving. Pricing (widened to every `cmd /c`,
+  `cmd /k` and `cd /d` command as well): 158 distinct real commands, 0 verdict changes.
