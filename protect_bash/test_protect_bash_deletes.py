@@ -352,3 +352,63 @@ def test_review_stop_parsing_shapes_are_refused(cmd, tool):
 def test_review_stop_parsing_shapes_still_allowed(cmd, tool):
     windows_spelling(cmd, tool)
     assert judge(cmd, tool) is None, cmd
+
+
+# ---- 2026-12-06 review round 2 (DEPLOY AFTER FIXES): robocopy exclude values, cmd's quote rule without --%, cmd's
+# `if exist X rd ...` and `@rd`, MSYS_NO_PATHCONV place alignment, many --% tokens, and the pipe ending a --% span
+
+VAULT = "%LOCALAPPDATA%\\modding-agent-harness\\save-vault"
+REVIEW2_REFUSE = [
+    ('robocopy "%s" D:\\DataOld /MOVE /E /XD .git' % GW_DATA, "PowerShell"),        # R1: /XD values exclude
+    ('robocopy "%s" D:\\DataOld /MOVE /E /XF *.log' % GW_DATA, "PowerShell"),
+    ('robocopy "%s" D:/DataOld //MOVE //E //XD .git' % GW_DATA, "Bash"),
+    ('robocopy "%s" D:\\DataOld /XF a.log b.log /MOVE' % GW_DATA, "PowerShell"),
+    ('cmd /c "rd" /s /q "%s"' % GW_DATA, "PowerShell"),                              # R2: PowerShell re-quotes
+    ('cmd /c "rd" /s /q "%s"' % VAULT, "PowerShell"),
+    ('cmd /c --%% if exist "%s" rd /s /q "%s"' % (VAULT, VAULT), "PowerShell"),      # R3: cmd's if
+    ('cmd /c --%% "if exist "%s" rd /s /q "%s""' % (GW_DATA, GW_DATA), "PowerShell"),   # cmd strips the outer quotes
+    ('cmd /c --%% if %%X%%== y rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% if %%X%% ==y rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% @if exist C:\\x rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% "cd /d "%s" && rd /s /q Data"' % GW, "PowerShell"),
+    ('cmd /c if /i not exist C:\\x rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c if errorlevel 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c if defined X rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% if "%%X%%"=="y" rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% if %%X%% == y rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% if %%X%% EQU 1 rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% @rd /s /q "%s"' % GW_DATA, "PowerShell"),                          # cmd's echo-off prefix
+    ('MSYS_NO_PATHCONV=1 robocopy /E C:/src "%s/Data" /MIR' % G, "Bash"),            # R4: /E is an option here
+    ('echo hi; ' + 'echo --% a && ' * 80 + 'echo b', "PowerShell"),                   # R5: refused, not timed out
+]
+REVIEW2_ALLOW = [
+    ('robocopy "%s" C:\\stage SomeMod.esp /MOV /XF x.bak' % GW_DATA, "PowerShell"),  # a file list still narrows
+    ('robocopy "%s" C:\\stage /MOVE /IF *.bak' % GW_DATA, "PowerShell"),             # /IF names the files moved
+    ('robocopy C:\\a C:\\b /MIR /XD .git', "PowerShell"),
+    ('cmd /c --%% cd "%s" | rd /s /q Data' % GW, "PowerShell"),                      # R7: the pipe ends the span
+    ("cmd /c if exist C:\\Temp\\x rd /s /q C:\\Temp\\x", "PowerShell"),
+    ('cmd /c "rd" /s /q C:\\Temp\\x', "PowerShell"),
+    ("echo a --% b && echo c", "PowerShell"),
+    ('cmd /c --%% cd "%s"; echo --%% a && rd /s /q Data' % GW, "PowerShell"),        # `;` ends cmd's verbatim text
+    ('robocopy "%s" C:\\stage /XF x.bak /MOV SomeMod.esp' % GW_DATA, "PowerShell"),  # an option ends /XF's names
+]
+
+
+@pytest.mark.parametrize("cmd,tool", REVIEW2_REFUSE)
+def test_review2_shapes_are_refused(cmd, tool):
+    windows_spelling(cmd, tool)
+    assert judge(cmd, tool), cmd
+
+
+@pytest.mark.parametrize("cmd,tool", REVIEW2_ALLOW)
+def test_review2_shapes_still_allowed(cmd, tool):
+    windows_spelling(cmd, tool)
+    assert judge(cmd, tool) is None, cmd
+
+
+def test_many_stop_parsing_tokens_are_judged_quickly():
+    import time
+    cmd = "cmd /c --% echo a && " + "x --% && " * 3000 + "echo b"
+    t = time.monotonic()
+    judge(cmd, "PowerShell")
+    assert time.monotonic() - t < 10

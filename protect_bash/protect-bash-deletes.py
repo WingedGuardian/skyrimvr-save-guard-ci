@@ -18,7 +18,10 @@ wildcard that takes a folder's whole contents (`*`, `*.*`, `.*`, `**`) counts as
 delete of its destination with /MIR or /PURGE and of its source with /MOVE or /MOV. PowerShell's stop-parsing token
 `--%` before a command (`cmd /c --% rd ...`) is skipped like `sudo`, so the command after it is judged; after `--%`
 the rest of the line up to a pipe or newline is also read as ONE command (cmd gets `&&` verbatim), and cmd's
-strip-the-first-and-last-quote rule is applied (2026-12-06). `robocopy ... /L` only lists; a file list narrows /MOV. `bash -c`, `sh -c`,
+strip-the-first-and-last-quote rule is applied as a SECOND reading (2026-12-06). `robocopy ... /L` only lists; a file
+list narrows /MOV, but names after /XD or /XF (to the next option) are exclusions and never narrow. cmd's
+`if [/i] [not] exist X | errorlevel N | defined V | A==B | A op B` and a leading `@` are skipped, so the command after
+them is judged. A line with more than STOP_PARSING_LIMIT such `--%` readings is refused unread. `bash -c`, `sh -c`,
 `eval`, `powershell -Command` and `cmd /c` strings are judged as commands. A PowerShell here-string (@' ... '@) is
 data. `Remove-Item X\\* -Include P` / `-Filter P` is narrowed by P, so it empties nothing.
 
@@ -31,7 +34,9 @@ a `<<WORD` inside a quoted string can hide the LATER LINES of the same command f
 a comma list continued on the next line, a here-string whose last line ends in a backtick; `cmd /c` text is read by the PowerShell rules, so a `#` or `'` in it (literal
 characters in cmd) can hide the rest of that string; `Start-Process cmd -ArgumentList '/c rd ...'` (the argument text
 is not read); a PowerShell `$x = 'X'; Remove-Item $x` (only `X=...` assignments are tracked); cmd's glued `rd/s/q X`;
-after `--%` a `;` is taken as the end of the verbatim text (a newline and `;` look the same here). Nothing here reads a command's text for words: a command that only MENTIONS a protected folder is never refused.
+after `--%` a `;` is taken as the end of the verbatim text (a newline and `;` look the same here); robocopy names
+written BEFORE its places after /XD or /XF; a file pattern that still matches every file (`?*`, `*?`) narrows a
+robocopy move as it narrows `rm -rf Data/?*`. Nothing here reads a command's text for words: a command that only MENTIONS a protected folder is never refused.
 
     stdin: the PreToolUse payload. env: INSTALL_ROOT[_WIN], SKYRIM_CONFIG_DIR, SKYRIM_GAME_ROOT (from the paths file),
     PROTECT_BASH_SHELL=powershell (the command is PowerShell whatever tool_name says: Codex on Windows).
@@ -49,6 +54,9 @@ DESTROYERS = {"rm", "rmdir", "rd", "del", "erase", "remove-item", "ri", "unlink"
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "nice", "builtin", "timeout", "xargs",
             "then", "do", "else", "elif", "!", "if", "while", "until",
             "--%"}                          # PowerShell's stop-parsing token: the words after it still run
+STOP_PARSING_LIMIT = 64             # more `--%` readings than this in one line is refused unread (hook time limit)
+CMD_IF_TESTS = {"exist", "errorlevel", "defined", "cmdextversion"}
+CMD_IF_OPS = {"==", "equ", "neq", "lss", "leq", "gtr", "geq"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 POWERSHELLS = {"powershell", "pwsh"}
 CHDIR = {"cd", "pushd", "set-location", "sl", "chdir", "push-location"}
@@ -329,20 +337,28 @@ def check_text(command, powershell, cwd, env, depth=0):
     words = words_of(strip_heredocs(command), powershell)
     if powershell and "--%" in words:
         sep = lambda x: x in SEPARATORS or (x and set(x) <= set(";&|(){}"))
+        starts, start = [], 0
+        for k, w in enumerate(words):                                # where each word's command starts
+            if sep(w):
+                start = k + 1
+            starts.append(start)
+        ends, end = [0] * len(words), len(words)
+        for k in range(len(words) - 1, -1, -1):                      # where the verbatim text after it ends
+            if words[k] in ("|", ";"):                               # a newline reaches here as ";"
+                end = k
+            ends[k] = end
+        spans = []
         for k, w in enumerate(words):
-            if w != "--%":
-                continue
-            s = k
-            while s > 0 and not sep(words[s - 1]):
-                s -= 1
-            e = k
-            while e < len(words) and words[e] not in ("|", ";"):     # a newline reaches here as ";"
-                e += 1
-            span = words[s:e]
-            if any(sep(x) for x in span):                           # it swallowed a separator: read it as one command
-                _, found = judge_segment(span, cwd, protected_roots(env), powershell, env, {}, depth)
-                if found:
-                    return found
+            if w == "--%":
+                span = words[starts[k]:ends[k]]
+                if any(sep(x) for x in span):                       # it swallowed a separator: read it as one command
+                    spans.append(span)
+        if len(spans) > STOP_PARSING_LIMIT:
+            return "more than {} PowerShell --% readings in one command".format(STOP_PARSING_LIMIT)
+        for span in spans:
+            _, found = judge_segment(span, cwd, protected, powershell, env, {}, depth)
+            if found:
+                return found
     segment, assigned = [], {}
     for w in words + [";"]:
         if w in SEPARATORS or (w and set(w) <= set(";&|(){}")):
@@ -356,6 +372,25 @@ def check_text(command, powershell, cwd, env, depth=0):
     return None
 
 
+def cmd_if_condition(seg, i):
+    """cmd's `if [/i] [not] CONDITION command`: the index of the command after the condition (i itself if none)."""
+    if i < len(seg) and seg[i].lower() == "/i":
+        i += 1
+    if i < len(seg) and seg[i].lower() == "not":
+        i += 1
+    word = seg[i].lower() if i < len(seg) else ""
+    after = seg[i + 1].lower() if i + 1 < len(seg) else ""
+    if word in CMD_IF_TESTS:
+        return i + 2                                            # if exist X rd ...
+    if "==" in word:
+        return i + (2 if word.endswith("==") else 1)            # "%X%"=="y" rd ... / %X%== y rd ...
+    if after in CMD_IF_OPS:
+        return i + 3                                            # %X% == y rd ... / %X% EQU 1 rd ...
+    if after.startswith("=="):
+        return i + 2                                            # %X% ==y rd ...
+    return i
+
+
 def judge_segment(seg, cwd, protected, powershell, env, assigned, depth):
     i = 0
     while i < len(seg):
@@ -367,25 +402,27 @@ def judge_segment(seg, cwd, protected, powershell, env, assigned, depth):
                 assigned[m.group(1)] = value                    # `X=...` alone: later words may use $X
             i += 1
             continue
-        low = word.lower()
+        low = word.lower().lstrip("@")                          # @rd: cmd's echo-off prefix
         if low in WRAPPERS:
             i += 1
+            if low == "if":
+                i = cmd_if_condition(seg, i)
             while i < len(seg) and (seg[i].startswith("-") or re.match(r"^\d+(\.\d+)?[smhd]?$", seg[i])):
                 i += 1                                          # timeout 10, nice -n 19, xargs -0
             continue
         break
     if i >= len(seg):
         return cwd, None
-    prog = re.split(r"[/\\]", seg[i].strip("'\""))[-1].lower().lstrip("\\")
+    prog = re.split(r"[/\\]", seg[i].strip("'\"").lstrip("@"))[-1].lower().lstrip("\\")
     prog = re.sub(r"\.(exe|cmd|bat)$", "", prog)
     args = seg[i + 1:]
     if prog in CHDIR:
         dest = next((a for a in args if not a.startswith("-") and a.lower() not in ("/d", "//d")), None)
         return (resolve(dest, cwd, env, assigned) if dest else None), None
     if prog in SHELLS or prog in POWERSHELLS or prog == "eval" or prog == "cmd":
-        inner = None
+        inners = []
         if prog == "eval":
-            inner = " ".join(requote(a) for a in args) if len(args) > 1 else (args[0] if args else None)
+            inners.append(" ".join(requote(a) for a in args) if len(args) > 1 else (args[0] if args else None))
         else:
             for j, a in enumerate(args):
                 low = a.lower()
@@ -394,47 +431,61 @@ def judge_segment(seg, cwd, protected, powershell, env, assigned, depth):
                          low in ("/c", "/k", "//c", "//k"))
                 if takes and j + 1 < len(args):
                     rest = args[j + 1:]
-                    if prog == "cmd" and rest[0] == "--%" and len(rest) > 1:
+                    verbatim = prog == "cmd" and rest[0] == "--%" and len(rest) > 1
+                    if verbatim:
                         rest = rest[1:]                         # cmd /c --% ...: the text after it reaches cmd as is
-                    if prog == "cmd" and powershell and len(rest) > 1:
-                        inner = " ".join(rest)                  # PowerShell words keep their quotes: cmd's own text
+                    if len(rest) == 1 and rest[0][:1] in "\"'" and rest[0][-1:] == rest[0][:1]:
+                        inners.append(rest[0][1:-1])            # cmd /c "rd /s /q X": the quoted string is the command
                     else:
-                        inner = rest[0] if len(rest) == 1 else " ".join(requote(x) for x in rest)
-                    if prog == "cmd" and len(inner) > 1 and inner[0] == '"' and inner[-1] == '"':
-                        inner = inner[1:-1]                     # cmd strips the first and last quote of its text
-                    elif len(rest) == 1 and rest[0][:1] in "\"'" and rest[0][-1:] == rest[0][:1]:
-                        inner = rest[0][1:-1]                   # cmd /c "rd /s /q X": the quoted string is the command
+                        inners.append(rest[0] if len(rest) == 1 else " ".join(requote(x) for x in rest))
+                    if verbatim and powershell and len(rest) > 1:
+                        # A SECOND reading, never a replacement: after --% PowerShell hands cmd the words as typed,
+                        # quotes included, and cmd strips the first and last quote of that text.
+                        plain = " ".join(rest)
+                        if plain[0] == '"' and plain[-1] == '"':
+                            plain = plain[1:-1]
+                        inners.append(plain)
                     break
-        if inner:
-            ps_inner = prog == "cmd" or prog in POWERSHELLS or (powershell and prog == "eval")
-            return cwd, check_text(inner, ps_inner, cwd, env, depth + 1)
+        ps_inner = prog == "cmd" or prog in POWERSHELLS or (powershell and prog == "eval")
+        for inner in inners:
+            if inner:
+                found = check_text(inner, ps_inner, cwd, env, depth + 1)
+                if found:
+                    return cwd, found
         return cwd, None
     if prog == "robocopy":
         # robocopy SOURCE DEST [files] [/options]: /MIR and /PURGE empty DEST of what SOURCE lacks; /MOVE and /MOV
-        # delete from SOURCE. An option is one /word (//word from Git Bash) with no further slash.
-        places, opts, firm = [], set(), set()           # places: (word, looks like an option)
+        # delete from SOURCE. An option is one /word (//word from Git Bash) with no further slash. /XD and /XF take
+        # the names after them, up to the next option, as exclusions: they never narrow a move.
+        seen, opts, firm, kind = [], set(), set(), "place"      # seen: (word, "place" | "opt" | "x")
         for a in args:
             if a == "--%":
                 continue                                        # robocopy --% SRC DST /MIR: the stop-parsing token
             bare = a.strip("'\"")
             m = re.fullmatch(r"//?([A-Za-z]+)(:.*)?", bare)
             if not m:
-                places.append((a, False))
+                seen.append((a, kind))
                 continue
-            opts.add(m.group(1).lower())
+            name = m.group(1).lower()
+            opts.add(name)
+            kind = {"xd": "x", "xf": "x"}.get(name, "place")
             if powershell or bare.startswith("//") or m.group(2):
-                firm.add(m.group(1).lower())
+                firm.add(name)
             else:
-                places.append((a, True))                        # Git Bash makes a one-slash /c a path (C:/): a place too
+                seen.append((a, "opt"))                         # Git Bash makes a one-slash /c a path (C:/): a place too
         if "l" in firm:
             return cwd, None                                    # /L only lists what it would do
-        files = [w for w, optlike in places[2:] if not optlike]
-        narrowed = bool(files) and all(w.strip("'\"") not in ALL_OF for w in files)
+        readings = [[w for w in seen if w[1] in ("place", "opt")]]
+        if any(k == "opt" for _, k in seen):
+            readings.append([w for w in seen if w[1] == "place"])   # MSYS_NO_PATHCONV=1: a one-slash /E is an option
         judged = []
-        if len(places) > 1 and opts & {"mir", "purge"}:
-            judged.append(places[1][0])
-        if places and opts & {"move", "mov"} and not narrowed:
-            judged.append(places[0][0])
+        for places in readings:
+            files = [w for w, _ in places[2:]]                 # a one-slash option there is a path: a file filter
+            narrowed = bool(files) and all(w.strip("'\"") not in ALL_OF for w in files)
+            if len(places) > 1 and opts & {"mir", "purge"}:
+                judged.append(places[1][0])
+            if places and opts & {"move", "mov"} and not narrowed:
+                judged.append(places[0][0])
         for place in judged:
             found = judge_operand(place, cwd, protected, env, assigned, powershell)
             if found:

@@ -60,3 +60,27 @@ Review round 1 (DEPLOY AFTER FIXES), fixed the same day:
   `rd/s/q`, and a `;` after `--%` read as the end of the verbatim text.
 - Tests now 150 decisions + 28 hook-process cases; 71 mutants, none surviving. Pricing (widened to every `cmd /c`,
   `cmd /k` and `cd /d` command as well): 158 distinct real commands, 0 verdict changes.
+
+Review round 2 (DEPLOY AFTER FIXES), fixed the same day. Round 1 had turned three refusals into allows; each is
+refused again, and every new reading is ADDED to the old one, never swapped in for it:
+- robocopy `/XD` and `/XF` take the names after them (up to the next option) as exclusions; they never narrow a
+  move. `robocopy <Data> D:\x /MOVE /E /XD .git` was allowed.
+- cmd's strip-the-first-and-last-quote reading applies only to the verbatim text after `--%`, and only in addition to
+  the old reading. Without `--%`, PowerShell rebuilds cmd's command line itself, so `cmd /c "rd" /s /q "<Data>"`
+  was allowed.
+- Git Bash: robocopy places are read both with and without the one-slash words, so `MSYS_NO_PATHCONV=1` (where `/E`
+  stays an option) is covered.
+- cmd's `if [/i] [not] exist X | errorlevel N | defined V | A==B | A op B` and a leading `@` are skipped, so the
+  command after them is judged (pre-existing gap).
+- The `--%` second reading is linear in the command's length and refuses a line with more than 64 such readings
+  unread, so a built-up command cannot run the hook past its 30 s limit (where a late refusal is discarded).
+- Mutant `verbatim-ends-at-pipe` now really tests the pipe stop (an ALLOW twin: `cmd /c --% cd X | rd /s /q Data`);
+  `verbatim-crosses-andand` tests that `&&` does not end the span. A surviving twin showed the "an option is not a
+  file" filter in robocopy's narrowing was redundant (the second Git Bash reading covers it); it was removed.
+- One reviewer case was wrong: `cmd /c "if exist "<Data>" rd ..."` without `--%` deletes nothing (PowerShell glues
+  `"if exist "C:\GOG` into one argument); the test uses the `--%` form, which does delete.
+- Docstring gaps added: robocopy names written BEFORE its places after /XD or /XF; `?*`-style patterns narrow a
+  move as they narrow `rm -rf Data/?*`.
+- Tests now 181 decisions + 28 hook-process cases; 92 mutants, none surviving. Pricing (widened to /XD, /XF,
+  `@`-prefixed programs and every `if` with a cmd condition word or `==`): 2,275 transcripts, 7,138 distinct real
+  commands, 0 verdict changes against the deployed hook.
