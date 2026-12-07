@@ -131,3 +131,16 @@ def test_session_start_reports_the_save_vault_watcher_on_both_hosts():
         assert hook["type"] == "command" and hook["timeout"] == 30
         assert hook["command"] == ('py -3.10 -I "%s/Projects/save-vault-pinned/tools/save_vault.py" --project %s status%s'
                                    % (home, project, tail))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path spelling")
+@pytest.mark.parametrize("host,tool", [((), "Bash"), ((), "PowerShell"), (("codex",), "Bash")])
+@pytest.mark.parametrize("shape", [
+    'cmd /c --%% rd /s /q "%s\\Data"',
+    'cmd /k --%% del /f /s /q "%s\\Data"',
+    'robocopy C:\\empty "%s\\Data" /MIR',
+])
+def test_stop_parsing_and_robocopy_are_refused_by_the_hook_process(root, host, tool, shape):
+    """2026-12-06: the measured install gaps, through the real hook on every host spelling."""
+    d, why = decide(root, shape % str(root), tool=tool, host=host)
+    assert d == "deny" and "Data folder" in why, (d, why)

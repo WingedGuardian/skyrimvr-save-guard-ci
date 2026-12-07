@@ -263,3 +263,50 @@ def test_codex_powershell_under_the_name_bash_is_read_as_powershell():
 def test_a_crlf_here_string_is_data():
     body = "$s = @'\r\nDon't\r\nRemove-Item -Recurse '%s'\r\n'@\r\nWrite-Host $s" % GW
     assert judge(body, "PowerShell") is None
+
+
+# ---- 2026-12-06: PowerShell's stop-parsing token and robocopy (user approved the fix 2026-12-06)
+# `--%` passes the rest of the line on verbatim; inside `cmd /c` text it was read as the PROGRAM, so the delete after
+# it was never judged. robocopy /MIR and /PURGE empty the destination; /MOVE and /MOV delete from the source.
+
+CFGW = CFG.replace("/", "\\")
+STOP_REFUSE = [
+    ('cmd /c --%% rd /s /q "%s"' % GW_DATA, "Bash"),
+    ('cmd /c --%% rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% del /f /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd /c --%% rmdir /s /q "%s"' % GW, "Bash"),
+    ('cmd /k --%% rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ('cmd //c --%% rd //s //q "%s"' % GW_DATA, "Bash"),
+    ('cmd.exe /c --%% rd /s /q "%s"' % GW_DATA, "PowerShell"),
+    ("cmd /c '--%% rd /s /q \"%s\"'" % GW_DATA, "Bash"),
+    ('robocopy C:\\empty "%s" /MIR' % GW_DATA, "PowerShell"),
+    ('robocopy C:\\empty "%s" /mir /R:0' % GW_DATA, "PowerShell"),
+    ('robocopy C:/empty "%s/Data" //MIR' % G, "Bash"),
+    ('robocopy C:\\empty "%s" /E /PURGE' % GW_DATA, "PowerShell"),
+    ('robocopy.exe C:\\empty "%s" /MIR' % GW, "PowerShell"),
+    ('cmd /c robocopy C:\\empty "%s" /MIR' % GW_DATA, "Bash"),
+    ('robocopy "%s" C:\\elsewhere /MOVE /E' % GW_DATA, "PowerShell"),
+    ('robocopy "%s" C:\\elsewhere /MOV' % GW_DATA, "PowerShell"),
+    ('robocopy C:\\empty "%s\\Saves" /MIR' % CFGW, "PowerShell"),
+]
+STOP_ALLOW = [
+    ("cmd /c --% echo hi", "PowerShell"),
+    ('echo --%% rd /s /q "%s"' % GW_DATA, "PowerShell"),                     # an argument, not a command
+    ('robocopy "%s" C:\\backup\\Data /MIR' % GW_DATA, "PowerShell"),         # mirroring FROM Data is a copy
+    ('robocopy C:\\src "%s" /E' % GW_DATA, "PowerShell"),                    # copy in, no purge
+    ('robocopy C:\\src "%s\\Meshes\\temp" /MIR' % GW_DATA, "PowerShell"),    # a subfolder, like rm -rf Data/Meshes/x
+    ("robocopy C:\\a C:\\b /MIR", "PowerShell"),
+    ('robocopy "%s" C:\\elsewhere /E' % GW_DATA, "PowerShell"),              # copy out, no move
+]
+
+
+@pytest.mark.parametrize("cmd,tool", STOP_REFUSE)
+def test_stop_parsing_and_robocopy_shapes_are_refused(cmd, tool):
+    windows_spelling(cmd, tool)
+    assert judge(cmd, tool), cmd
+
+
+@pytest.mark.parametrize("cmd,tool", STOP_ALLOW)
+def test_stop_parsing_and_robocopy_shapes_still_allowed(cmd, tool):
+    windows_spelling(cmd, tool)
+    assert judge(cmd, tool) is None, cmd

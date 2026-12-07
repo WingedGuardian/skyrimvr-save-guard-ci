@@ -4,6 +4,13 @@ from pathlib import Path
 HERE = Path(__file__).parent
 SRC = (HERE / 'protect-bash-deletes.py').read_text(encoding='utf-8')
 M = [
+    ('stop-parsing-skipped', '            "--%"}', '            }'),
+    ('robocopy-mir-dest', '        if len(places) > 1 and opts & {"mir", "purge"}:', '        if False:'),
+    ('robocopy-purge', '        if len(places) > 1 and opts & {"mir", "purge"}:', '        if len(places) > 1 and opts & {"mir"}:'),
+    ('robocopy-move-source', '        if places and opts & {"move", "mov"}:', '        if False:'),
+    ('robocopy-mov', '        if places and opts & {"move", "mov"}:', '        if places and opts & {"move"}:'),
+    ('robocopy-double-slash', 're.fullmatch(r"//?([A-Za-z]+)', 're.fullmatch(r"/([A-Za-z]+)'),
+    ('robocopy-lowercase', '                opts.add(m.group(1).lower())', '                opts.add(m.group(1))'),
     ('ancestor', '            if os.path.commonpath([target, root]) == target:', '            if False:'),
     ('exact-root', '        if target == root:\n            return what', '        if False:\n            return what'),
     ('inside-vault', '            if os.path.commonpath([target, root]) == root:', '            if False:'),

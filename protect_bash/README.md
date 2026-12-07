@@ -30,3 +30,19 @@ one small heartbeat file per vault and prints `save vault: running (...)` or `sa
 exits 1 when the watcher is down and a failed SessionStart hook's output is dropped, so each command ends by exiting
 0 in its host's shell. Measured with an empty vault folder: a Claude session and a codex-cli 0.167.1 session both
 received the NOT RUNNING line. No hook code is added.
+
+## Stop-parsing token and robocopy (added 2026-12-06)
+
+Measured on the deployed hook: `cmd /c --% rd /s /q "<game>\Data"` (also `del`, `rmdir`, `cmd /k`) and
+`robocopy <empty> <Data> /MIR` were allowed. Inside `cmd /c` text the PowerShell stop-parsing token `--%` was read as
+the program, so the delete after it was never judged; robocopy was a documented gap, and `protect-bash.sh` did not
+even start the delete check for it.
+
+- `protect-bash-deletes.py`: `--%` is skipped like `sudo`; `robocopy` is a delete of its destination with /MIR or
+  /PURGE and of its source with /MOVE or /MOV (options as `/X` or Git Bash `//X`, any case).
+- `protect-bash.sh`: `robocopy` added to the DESTROYER gate. Without it the new rule never ran (the three hook-process
+  robocopy tests were red before this line, green after).
+- Tests: 17 refusals and 7 allows in `test_protect_bash_deletes.py`; 9 hook-process cases on Claude Bash, Claude
+  PowerShell and the Codex registration. Seven new mutants in `mutate.py`, all killed, no survivors overall.
+- Pricing: 2,272 local transcripts, 152 distinct Bash/PowerShell commands containing `robocopy` or `--%` (the only
+  commands the change can affect), 0 verdict changes.

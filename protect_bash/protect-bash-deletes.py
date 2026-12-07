@@ -14,14 +14,16 @@ A delete is judged by what it is handed: the operands of rm / rmdir / rd / del /
 and the start folder of `find ... -delete` or `find ... -exec rm` when no name/type filter narrows it. Each operand is
 resolved against the payload's cwd, any literal `cd` earlier in the command, any literal `X=...` assignment earlier in
 the command, and the well-known folders ($HOME, $USERPROFILE, $LOCALAPPDATA and their PowerShell/cmd spellings). A
-wildcard that takes a folder's whole contents (`*`, `*.*`, `.*`, `**`) counts as that folder. `bash -c`, `sh -c`,
+wildcard that takes a folder's whole contents (`*`, `*.*`, `.*`, `**`) counts as that folder. `robocopy` counts as a
+delete of its destination with /MIR or /PURGE and of its source with /MOVE or /MOV. PowerShell's stop-parsing token
+`--%` before a command (`cmd /c --% rd ...`) is skipped like `sudo`, so the command after it is judged (2026-12-06). `bash -c`, `sh -c`,
 `eval`, `powershell -Command` and `cmd /c` strings are judged as commands. A PowerShell here-string (@' ... '@) is
 data. `Remove-Item X\\* -Include P` / `-Filter P` is narrowed by P, so it empties nothing.
 
 KNOWN GAPS, by design (the user chose a simple rule over hardening rounds; every one is plainly a deliberate spelling):
 an operand from a variable set OUTSIDE the command, a substitution, or stdin (`... | xargs rm`, `gci X | Remove-Item`);
 code inside an interpreter (python -c "shutil.rmtree(...)", node -e, [IO.Directory]::Delete); 8.3 short names, UNC,
-\\\\?\\ prefixes; robocopy /MIR or /PURGE (empties, does not delete); git clean; an ANSI-C quote ($'it\\'s') or
+\\\\?\\ prefixes; robocopy options spelled with `-` or read from a job file (/JOB:); git clean; an ANSI-C quote ($'it\\'s') or
 a `<<WORD` inside a quoted string can hide the LATER LINES of the same command from this check; `sudo -u USER rm`
 (USER is read as the program); PowerShell `Remove-Item ("X")`, `@("X")`, `$null = Remove-Item X`, an unquoted path with backtick-escaped spaces,
 a comma list continued on the next line, a here-string whose last line ends in a backtick; `cmd /c` text is read by the PowerShell rules, so a `#` or `'` in it (literal
@@ -41,7 +43,8 @@ import sys
 
 DESTROYERS = {"rm", "rmdir", "rd", "del", "erase", "remove-item", "ri", "unlink"}
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "nice", "builtin", "timeout", "xargs",
-            "then", "do", "else", "elif", "!", "if", "while", "until"}
+            "then", "do", "else", "elif", "!", "if", "while", "until",
+            "--%"}                          # PowerShell's stop-parsing token: the words after it still run
 SHELLS = {"bash", "sh", "zsh", "dash"}
 POWERSHELLS = {"powershell", "pwsh"}
 CHDIR = {"cd", "pushd", "set-location", "sl", "chdir", "push-location"}
@@ -378,6 +381,26 @@ def judge_segment(seg, cwd, protected, powershell, env, assigned, depth):
         if inner:
             ps_inner = prog == "cmd" or prog in POWERSHELLS or (powershell and prog == "eval")
             return cwd, check_text(inner, ps_inner, cwd, env, depth + 1)
+        return cwd, None
+    if prog == "robocopy":
+        # robocopy SOURCE DEST [files] [/options]: /MIR and /PURGE empty DEST of what SOURCE lacks; /MOVE and /MOV
+        # delete from SOURCE. An option is one /word (//word from Git Bash) with no further slash.
+        places, opts = [], set()
+        for a in args:
+            m = re.fullmatch(r"//?([A-Za-z]+)(:.*)?", a.strip("'\""))
+            if m:
+                opts.add(m.group(1).lower())
+            else:
+                places.append(a)
+        judged = []
+        if len(places) > 1 and opts & {"mir", "purge"}:
+            judged.append(places[1])
+        if places and opts & {"move", "mov"}:
+            judged.append(places[0])
+        for place in judged:
+            found = judge_operand(place, cwd, protected, env, assigned, powershell)
+            if found:
+                return cwd, found
         return cwd, None
     if prog == "find":
         start = next((a for a in args if not a.startswith("-")), None)

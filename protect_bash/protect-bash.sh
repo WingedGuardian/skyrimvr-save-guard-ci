@@ -224,6 +224,9 @@ DESTROYER="$DESTROYER"'|Delete(File|Directory)[[:space:]]*\(|\.MoveHere[[:space:
 # never reached the delete check, which only this gate starts.
 DESTROYER="$DESTROYER"'|(^|[^[:alnum:]_.-])["'"'"'\/]?(rm|rmdir|rd|ri|del|erase|unlink)(\.exe)?["'"'"']?[[:space:]]'
 
+# 2026-12-06: robocopy /MIR, /PURGE, /MOVE and /MOV empty or delete a folder; the delete check judges which one.
+DESTROYER="$DESTROYER"'|robocopy'
+
 # Decoded text piped straight into a shell is unreadable to every rule here, so it is
 # refused outright: base64 -d | bash, FromBase64String | iex, and the like.
 echo "$COMMAND" | grep -qiE '(base64[[:space:]]+(-d|--decode|-D)|FromBase64String|xxd[[:space:]]+-r|openssl[[:space:]]+(base64|enc)[^|]*-d)[^|]*\|[[:space:]]*((ba|da|z|k)?sh|pwsh|powershell|iex|Invoke-Expression)([^[:alnum:]_]|$)' \
