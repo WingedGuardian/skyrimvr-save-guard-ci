@@ -58,5 +58,5 @@ Review round 1 (DEPLOY AFTER FIXES), fixed the same day:
 - No longer refused: `robocopy ... /L` (lists only) and a move narrowed by a file list (`... SomeMod.esp /MOV`).
 - Known gaps added to the docstring: Start-Process argument text, PowerShell `$x = ...` variables, cmd's glued
   `rd/s/q`, and a `;` after `--%` read as the end of the verbatim text.
-- Tests now 150 decisions + 28 hook-process cases; 64 mutants, none surviving. Pricing (widened to every `cmd /c`,
+- Tests now 150 decisions + 28 hook-process cases; 71 mutants, none surviving. Pricing (widened to every `cmd /c`,
   `cmd /k` and `cd /d` command as well): 158 distinct real commands, 0 verdict changes.
